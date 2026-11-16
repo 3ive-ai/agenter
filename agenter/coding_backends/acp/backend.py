@@ -29,12 +29,11 @@ from ...data_models import (
 
 try:
     from acp import schema as acp_schema
-    from acp import spawn_agent_process, text_block
+    from acp import spawn_agent_process
     from acp.exceptions import RequestError
 except ImportError:
     acp_schema = None  # type: ignore[assignment]
     spawn_agent_process = None  # type: ignore[assignment]
-    text_block = None  # type: ignore[assignment]
     RequestError = None  # type: ignore[assignment,misc]
 
 # When acp is unavailable, RequestError is None; `except ()` then catches nothing,
@@ -444,7 +443,12 @@ class ACPBackend:
 
     @staticmethod
     def _text_block(prompt: str) -> Any:
-        return text_block(prompt) if text_block is not None else {"type": "text", "text": prompt}
+        # agent-client-protocol 1.0 removed the ``text_block`` helper, so build the
+        # schema model directly; it exists in every supported version.
+        block_type = getattr(acp_schema, "TextContentBlock", None)
+        if block_type is None:
+            return {"type": "text", "text": prompt}
+        return block_type(type="text", text=prompt)
 
     @staticmethod
     def _extract_session_id(session: Any) -> str:

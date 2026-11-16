@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-16
+
+### Added
+- Support for `agent-client-protocol` 1.x; the `acp` extra now allows `>=0.10.0,<2.0.0`
+
+### Fixed
+- `ACPBackend` no longer reports "agent-client-protocol is required" when `agent-client-protocol` 1.0 is installed; it no longer imports the removed `acp.text_block` helper
+
 ## [0.1.7] - 2026-08-18
 
 ### Added

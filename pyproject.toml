@@ -1,6 +1,6 @@
 [project]
 name = "agenter"
-version = "0.1.7"
+version = "0.1.8"
 description = "Agenter — Backend-agnostic SDK for autonomous coding agents supporting Claude, Codex, Anthropic, and AWS Bedrock with streaming, budget controls, security validation, and LangGraph/PydanticAI adapters."
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -33,7 +33,7 @@ dependencies = [
 claude-code = ["claude-agent-sdk>=0.1.0"]
 codex = ["openai-agents>=0.6.0", "openai>=2.9.0,<3", "mcp>=1.0.0", "cloudpickle>=3.0.0", "tiktoken>=0.7.0"]
 openhands = ["openhands-sdk>=1.0", "openhands-tools>=1.0"]
-acp = ["agent-client-protocol>=0.10.0,<1.0.0"]
+acp = ["agent-client-protocol>=0.10.0,<2.0.0"]
 
 # Framework adapters (individual)
 pydantic-ai = ["pydantic-ai>=0.1.0"]
@@ -50,7 +50,7 @@ pricing = ["litellm>=1.40.0"]  # WARNING: litellm 1.82.7-1.82.8 are compromised 
 
 # Development
 dev = [
-    "agent-client-protocol>=0.10.0,<1.0.0",
+    "agent-client-protocol>=0.10.0,<2.0.0",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
     "pytest-cov>=4.0",
@@ -66,7 +66,7 @@ all-backends = [
     "claude-agent-sdk>=0.1.0",
     "openai-agents>=0.6.0", "openai>=2.9.0,<3", "mcp>=1.0.0", "cloudpickle>=3.0.0", "tiktoken>=0.7.0",
     "openhands-sdk>=1.0", "openhands-tools>=1.0",
-    "agent-client-protocol>=0.10.0,<1.0.0",
+    "agent-client-protocol>=0.10.0,<2.0.0",
 ]
 
 # Documentation

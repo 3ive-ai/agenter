@@ -172,7 +172,8 @@ class TestACPBackendLifecycle:
         assert context.entered is True
         assert spawned["command"] == "fake-acp-agent"
         assert spawned["args"] == ("--stdio",)
-        connection.initialize.assert_awaited_once_with(protocol_version=1)
+        connection.initialize.assert_awaited_once()
+        assert connection.initialize.await_args.kwargs["protocol_version"] == 1
         connection.new_session.assert_awaited_once_with(cwd=str(tmp_path.resolve()), mcp_servers=[])
         assert backend._session_id == "session-1"
 
@@ -518,6 +519,56 @@ class TestACPBackendExecution:
         assert backend.usage().output_tokens == 7
         assert backend.usage().cost_usd == 0.002
         assert backend.usage().reported is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("budget", "limit"),
+        [({"max_cost_usd": 1.0}, "cost"), ({"max_tokens": 100_000}, "tokens")],
+    )
+    async def test_budget_stops_agent_reporting_schema_usage(self, tmp_path, monkeypatch, budget, limit) -> None:
+        """Usage parsed by the ACP schema, as codex-acp and claude-agent-acp send it, must count."""
+        from acp import schema
+
+        from agenter import AutonomousCodingAgent, Budget, CodingRequest
+        from agenter.coding_backends.acp import backend as acp_backend_module
+
+        spawned = {}
+        tokens = {"totalTokens": 60_000, "inputTokens": 58_000, "outputTokens": 2_000}
+        opt_in = hasattr(schema, "TokenUsageCapabilities")
+
+        async def prompt_side_effect(session_id, prompt):
+            turn = connection.prompt.await_count
+            (tmp_path / "broken.py").write_text(f"def f(:  # {turn}\n")
+            cost = {"amount": 0.5 * turn, "currency": "USD"}
+            updates = [{"sessionUpdate": "usage_update", "used": 60_000, "size": 200_000, "cost": cost}]
+            if opt_in:
+                updates.append({"sessionUpdate": "token_usage", "usage": tokens})
+            for update in updates:
+                parsed = schema.SessionNotification.model_validate({"sessionId": session_id, "update": update})
+                await spawned["client"].session_update(session_id, parsed.update)
+            return schema.PromptResponse.model_validate({"stopReason": "end_turn", "usage": tokens})
+
+        connection = SimpleNamespace(
+            initialize=AsyncMock(),
+            new_session=AsyncMock(return_value=SimpleNamespace(session_id="session-1")),
+            prompt=AsyncMock(side_effect=prompt_side_effect),
+        )
+
+        def fake_spawn_agent_process(client, command, *args, **kwargs):
+            spawned["client"] = client
+            return FakeACPProcessContext(connection)
+
+        monkeypatch.setattr(acp_backend_module, "spawn_agent_process", fake_spawn_agent_process, raising=False)
+
+        agent = AutonomousCodingAgent(backend="acp", acp_command="fake-acp-agent")
+        request = CodingRequest(prompt="hello", cwd=str(tmp_path), budget=Budget(max_iterations=5, **budget))
+        result = await agent.execute(request)
+
+        assert result.exceeded_limit == limit
+        assert result.iterations == 2
+        assert result.total_tokens == 120_000
+        assert result.total_cost_usd == 1.0
+        assert result.usage_reported is True
 
     @pytest.mark.asyncio
     async def test_execute_adds_autonomous_contract_to_prompt_by_default(self, tmp_path, monkeypatch) -> None:

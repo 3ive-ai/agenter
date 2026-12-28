@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `ACPBackend` now reads the ACP `cost` object and per-prompt token usage, so `max_cost_usd` and `max_tokens` stop agents such as `claude-agent-acp` and `codex-acp`. Usage in the protocol's own shape was previously ignored and counted as zero.
+
 ## [0.1.8] - 2026-11-16
 
 ### Added

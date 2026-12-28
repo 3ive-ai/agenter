@@ -260,7 +260,7 @@ class ACPBackend:
         spawn: Any = spawn_agent_process
         self._process_context = spawn(client, self.command, *self.args, **spawn_kwargs)
         self._connection, self._process = await self._process_context.__aenter__()
-        initialization = await self._connection.initialize(protocol_version=1)
+        initialization = await self._connection.initialize(protocol_version=1, **self._token_usage_capability())
         if resume_session_id is None:
             session = await self._connection.new_session(
                 cwd=str(self._cwd),
@@ -405,6 +405,7 @@ class ACPBackend:
         self._pending_updates = []
         prompt_block = self._text_block(prompt)
         stop_reason: str | None = None
+        response: Any = None
         try:
             response = await self._connection.prompt(session_id=self._session_id, prompt=[prompt_block])
             stop_reason = self._extract_stop_reason(response)
@@ -419,6 +420,7 @@ class ACPBackend:
                 retryable=True,
                 stop_reason=None,
             )
+        self._capture_token_usage(response, self._pending_updates)
         return list(self._pending_updates), self._snapshot_files(), stop_reason
 
     @staticmethod
@@ -690,6 +692,9 @@ class ACPBackend:
                 self._capture_usage_update(data)
                 continue
 
+            if update_kind == "token_usage":  # already counted by _send_prompt
+                continue
+
             if update_kind == "plan":
                 flush_text()
                 plan_message = self._map_plan_update(data)
@@ -830,16 +835,43 @@ class ACPBackend:
     def _capture_usage_update(self, data: Any) -> None:
         if not isinstance(data, dict):
             return
-        used = data.get("used")
-        if not isinstance(used, dict):
-            return
-        self._usage_reported = True
         # ACP usage_update reports cumulative session totals, not per-turn deltas.
         # Assignment (not +=) is correct: the last update already includes all prior usage.
-        self._input_tokens = self._usage_int(used, "inputTokens", "input_tokens")
-        self._output_tokens = self._usage_int(used, "outputTokens", "output_tokens")
-        if data.get("cost") is not None:
-            self._cost_usd = float(data["cost"])
+        # In the ACP schema ``used`` is an int, the tokens currently in context, which is
+        # not consumption; _capture_token_usage counts tokens for those agents.
+        used = data.get("used")
+        if isinstance(used, dict):
+            self._usage_reported = True
+            self._input_tokens = self._usage_int(used, "inputTokens", "input_tokens")
+            self._output_tokens = self._usage_int(used, "outputTokens", "output_tokens")
+        cost = data.get("cost")
+        if isinstance(cost, dict):
+            cost = cost.get("amount") if cost.get("currency") == "USD" else None
+        if cost is not None:
+            self._usage_reported = True
+            self._cost_usd = float(cost)
+
+    @staticmethod
+    def _token_usage_capability() -> dict[str, Any]:
+        """Opt in to ``token_usage`` updates, which replaced PromptResponse.usage in ACP 1.2."""
+        if not hasattr(acp_schema, "TokenUsageCapabilities"):
+            return {}
+        capabilities = acp_schema.ClientCapabilities.model_validate({"session": {"tokenUsage": {}}})
+        return {"client_capabilities": capabilities}
+
+    def _capture_token_usage(self, response: Any, updates: list[Any]) -> None:
+        """Add one prompt's tokens, from its response or from its ``token_usage`` updates."""
+        plain_updates = [self._to_plain_data(update) for update in updates]
+        reports = [data for data in plain_updates if self._update_kind(data) == "token_usage"]
+        for data in reports or [self._to_plain_data(response)]:
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if not isinstance(usage, dict):
+                continue
+            self._usage_reported = True
+            total = self._usage_int(usage, "totalTokens", "total_tokens")
+            output = self._usage_int(usage, "outputTokens", "output_tokens")
+            self._input_tokens += max(0, total - output)  # includes cached input
+            self._output_tokens += output
 
     @staticmethod
     def _usage_int(data: dict[str, Any], *keys: str) -> int:
